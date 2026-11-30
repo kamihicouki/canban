@@ -1,5 +1,6 @@
 // Live updates, performance, machines, and launch settings.
-import { hostsWithState } from '../board.mjs';
+import { allSessions, hostsWithState } from '../board.mjs';
+import { loadCloudStatus, saveCloudStatus } from '../cloud-status.mjs';
 import { openExternal } from '../launcher.mjs';
 import { perf } from '../perf.mjs';
 import { appOnly, appAndModel, appTool } from './shared.mjs';
@@ -67,6 +68,45 @@ export function systemTools({ store, watch, live, getLeader, getClient }) {
     const hosts = await hostsWithState((await store.load()));
     if (!hosts.some((h) => h.id === a.hostId)) throw new Error('Codex に登録されていない接続です');
     return store.setRemoteHost(a);
+  }),
+  {
+    name: 'canban_get_cloud_status',
+    title: 'Spark / Cloud 状態',
+    description: 'Google Drive またはローカルの cloud-status.json と、Canban が監視中のリモートホスト・Gemini/Cloud セッション状態を統合して返す。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        probe: { type: 'boolean', description: 'true のとき health_url を持つクラウドノードへ HTTP 疎通確認を行う' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    _meta: appAndModel,
+    handler: async ({ probe = false } = {}) => {
+      const state = await store.load();
+      const [hosts, sessRes] = await Promise.all([
+        hostsWithState(state).catch(() => []),
+        allSessions(state).catch(() => ({ sessions: [] })),
+      ]);
+      const data = await loadCloudStatus({
+        dataDir: store.dir,
+        hosts,
+        sessions: sessRes?.sessions || [],
+        probe: Boolean(probe),
+      });
+      const schedCount = data.spark_snapshot?.schedules?.length || 0;
+      const nodeCount = data.cloud_nodes?.length || 0;
+      return {
+        text: `Spark schedules: ${schedCount}, Cloud nodes: ${nodeCount}, source: ${data.source}`,
+        structured: data,
+      };
+    },
+  },
+  appTool('canban_save_cloud_status', 'cloud-status.json を保存', {
+    payload: { type: 'object', description: 'cloud-status.json の内容' },
+  }, ['payload'], async ({ payload }) => {
+    const saved = saveCloudStatus({ dataDir: store.dir, payload });
+    return { saved: true, path: saved.path, updated_at: saved.data.updated_at };
   }),
   ];
 }

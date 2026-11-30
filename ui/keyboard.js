@@ -8,6 +8,7 @@ document.addEventListener('keydown', e => {
   }
   if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || typingIn(e.target) || document.querySelector('dialog[open], .popover')) return;
   if (e.code === 'KeyO') { e.preventDefault(); toggleView('orbit'); }
+  if (e.code === 'KeyC') { e.preventDefault(); toggleView('cloud'); }
   if (e.code === 'KeyG') { e.preventDefault(); laneAxisPicker($('#sideBtn')); }
   if (e.code === 'KeyP') {
     const fam = typeof selectedCreatedFamily === 'function' ? selectedCreatedFamily() : null;
@@ -132,7 +133,7 @@ function refreshShortcutHints() {
     ] : []),
     ['Esc', '入力を抜ける'], [`${modKey}K`, 'コマンド'],
   ];
-  else if (inCard && panes[0]?.kind === 'view') entries = [[{ analytics: 'a', usage: 'u', orbit: 'Shift+O' }[openViewKind()], '閉じる'], ['r', '更新'], ...globalKeys, ['Esc', '閉じる']];
+  else if (inCard && panes[0]?.kind === 'view') entries = [[{ analytics: 'a', usage: 'u', orbit: 'Shift+O', cloud: 'Shift+C' }[openViewKind()], '閉じる'], ['r', '更新'], ...globalKeys, ['Esc', '閉じる']];
   else if (inCard) {
     const docked = paneDocked();
     const cards = displayedListCards(panes[0]?.id), index = cards.findIndex(el => el.dataset.cardId === panes[0]?.id);
@@ -221,6 +222,7 @@ async function commandPalette() {
     { label: openViewKind() === 'analytics' ? '分析を閉じる' : '分析を開く', run: toggleAnalytics, hint: 'a' },
     { label: openViewKind() === 'usage' ? 'Agent Usage を閉じる' : 'Agent Usage を開く', run: () => toggleView('usage'), hint: 'u' },
     { label: openViewKind() === 'orbit' ? '軌道を閉じる' : '軌道を開く', run: () => toggleView('orbit'), hint: 'Shift+O' },
+    { label: openViewKind() === 'cloud' ? 'Spark / Cloud を閉じる' : 'Spark / Cloud を開く', run: () => toggleView('cloud'), hint: 'Shift+C' },
     { label: 'タスクの改善ループにフォーカス', run: focusTaskLoop, hint: 'Shift+L' },
     ...(exchangeTrail ? [
       ...EXCHANGE_TRAIL_VIEWS.map(([view, label], i) => ({ label: `関連カードを${label}`, run: () => setExchangeTrailView(view), hint: `Shift+${i + 1}` })),

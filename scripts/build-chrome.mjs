@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +9,15 @@ import { boardHtml } from '../server/ui.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const outIndex = args.indexOf('--outdir');
-const outDir = path.resolve(outIndex >= 0 ? args[outIndex + 1] : path.join(root, 'dist', 'chrome'));
+const branchIndex = args.indexOf('--branch');
+const sanitizeBranch = (b) => String(b || 'main').trim().replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'main';
+const detectBranch = () => {
+  try { return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(); } catch { return 'main'; }
+};
+const branchMode = branchIndex >= 0;
+const branchName = branchMode ? (args[branchIndex + 1] && !args[branchIndex + 1].startsWith('--') ? args[branchIndex + 1] : detectBranch()) : null;
+const safeBranch = branchMode ? sanitizeBranch(branchName) : null;
+const outDir = path.resolve(outIndex >= 0 ? args[outIndex + 1] : (branchMode ? path.join(root, 'dist', safeBranch) : path.join(root, 'dist', 'chrome')));
 if (outIndex >= 0 && (!args[outIndex + 1] || args[outIndex + 1].startsWith('--'))) throw new Error('--outdir needs a path');
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -40,4 +50,10 @@ fs.copyFileSync(path.join(root, 'chrome', 'service-worker.js'), path.join(outDir
 fs.copyFileSync(path.join(root, 'assets', 'canban.png'), path.join(outDir, 'canban.png'));
 fs.copyFileSync(path.join(root, 'assets', 'fonts', 'noto-sans-jp.woff2'), path.join(outDir, 'noto-sans-jp.woff2'));
 fs.copyFileSync(path.join(root, 'assets', 'fonts', 'OFL.txt'), path.join(outDir, 'NotoSansJP-OFL.txt'));
+if (branchMode) {
+  const files = ['manifest.json', 'board.html', 'board.css', 'board.js', 'service-worker.js', 'canban.png', 'noto-sans-jp.woff2', 'NotoSansJP-OFL.txt'];
+  const hashes = Object.fromEntries(files.map((f) => [f, crypto.createHash('sha256').update(fs.readFileSync(path.join(outDir, f))).digest('hex')]));
+  const info = { name: pkg.name, version: pkg.version, branch: branchName, safeBranch, builtAt: new Date().toISOString(), files: hashes };
+  fs.writeFileSync(path.join(outDir, 'build-info.json'), `${JSON.stringify(info, null, 2)}\n`);
+}
 process.stdout.write(`${outDir}\n`);
