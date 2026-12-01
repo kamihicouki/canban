@@ -42,6 +42,8 @@
     "canban_get_perf",
     "canban_list_hosts",
     "canban_set_remote_host",
+    "canban_get_cloud_status",
+    "canban_save_cloud_status",
     "canban_get_usage",
     "canban_update_accounts",
     "canban_refresh_account_usage",
@@ -151,6 +153,8 @@
     "canban_get_perf": "7d54e57f318b47b8630f3cfc85b39f84d9642e647ed9e677acd109f6e2d4f247",
     "canban_list_hosts": "0062a61bbe00cc834e7949526353f1783755aa88fe4a63b0392a966327d92684",
     "canban_set_remote_host": "39cb5715c83bbe1b343c251ceed7ecf2015173d2f0585108b68dbf574fcda322",
+    "canban_get_cloud_status": "5656136c79fcd49a02b7ec915b465ce5459e83b4f50c49361dae138184f880f7",
+    "canban_save_cloud_status": "c7bf714a5576d189d24b697daa16d6f80d1a95c9d9b6e11452d78bfa6bb7728a",
     "canban_get_usage": "eb26b54fab6e9cc683b78ea5be1df2b72099fe974047e18c3d5da2a396542269",
     "canban_update_accounts": "7ec1afdcf9572be66acde7822b75e9768d22aa721264fd44d1f0136632668842",
     "canban_refresh_account_usage": "6185ca52f767101aef4621c2da7434bed6659c10b1e4fc690a9e5fe3f0914fde",
@@ -217,5 +221,5 @@
     "canban_get_ui_state": "3805f9b9bd60f6dc1df6bd8e58b00fcf0e0065e0354aa4e8e515df843f33b521",
     "canban_save_ui_state": "3e75c3bdc052134c461074b189d68c3520787c65e382eaf1f4391e85b0298859"
   },
-  "all": "0e39184e453f0dcb6c230e5cce35e793a527c74b9f889a2d97b2fcb1583ab0e2"
+  "all": "3aa495b96eafd9e564cd9f93817bc76a0e82b9d033e97eed04fe643880fa6c9e"
 }
