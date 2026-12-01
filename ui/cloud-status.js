@@ -1,7 +1,7 @@
 // Part of board.html: included into its script by server/ui.mjs and shares its scope.
 // Spark / Cloud Operations Sheet (layer 2 overlay, next to Analytics & Agent Usage).
 let cloudStatusSeq = 0;
-const cloudUiState = { importOpen: false, expandedPrompts: new Set(), lastData: null, error: '' };
+const cloudUiState = { importOpen: false, importDraft: null, expandedPrompts: new Set(), lastData: null, error: '', probing: false };
 
 function cloudToneClass(status) {
   const s = String(status || '').toLowerCase();
@@ -45,9 +45,14 @@ function fmtIsoShort(iso) {
 }
 
 async function loadCloudStatus(p, { probe = false } = {}) {
+  if (!probe && cloudUiState.probing) return;
   const seq = ++cloudStatusSeq;
+  if (probe) cloudUiState.probing = true;
   const body = $('.sheet-b', p.el);
-  if (!body) return;
+  if (!body) {
+    if (probe) cloudUiState.probing = false;
+    return;
+  }
   if (!cloudUiState.lastData) {
     body.replaceChildren(h('div', { class: 'loading', text: probe ? 'クラウドノードへ疎通確認中…' : 'Spark / Cloud 状態を読み込み中…' }));
   }
@@ -61,6 +66,8 @@ async function loadCloudStatus(p, { probe = false } = {}) {
     if (seq === cloudStatusSeq && body) {
       body.replaceChildren(h('div', { class: 'loading', text: `Spark / Cloud 状態を読み込めませんでした: ${e.message}` }));
     }
+  } finally {
+    if (probe && seq === cloudStatusSeq) cloudUiState.probing = false;
   }
 }
 
@@ -76,16 +83,18 @@ function renderCloudTimeline(schedules, nodes) {
       if (hm) items.push({ title: `${j.name} (${n.name})`, time: `${String(hm.hour).padStart(2, '0')}:${String(hm.minute).padStart(2, '0')}`, pct: ((hm.hour * 60 + hm.minute) / 1440) * 100, spark: false });
     }
   }
-  const now = new Date();
-  const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
+  const nowJst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+  const jstH = nowJst.getUTCHours(), jstM = nowJst.getUTCMinutes();
+  const nowPct = ((jstH * 60 + jstM) / 1440) * 100;
   const track = h('div', { class: 'cloud-timeline' },
-    h('div', { class: 'cloud-tl-now', style: { left: `${nowPct.toFixed(2)}%` }, title: `現在時刻 ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` }),
+    h('div', { class: 'cloud-tl-now', style: { left: `${nowPct.toFixed(2)}%` }, title: `現在時刻 ${String(jstH).padStart(2, '0')}:${String(jstM).padStart(2, '0')} JST` }),
     ...items.map((it, idx) => {
-      const clamped = Math.min(82, Math.max(2, it.pct));
+      const pct = Math.min(100, Math.max(0, it.pct));
+      const tx = pct > 80 ? 'translateX(-100%)' : pct > 15 ? 'translateX(-50%)' : 'none';
       return h('div', {
         class: `cloud-tl-pill${it.spark ? ' spark' : ''}`,
-        style: { left: `${clamped.toFixed(2)}%`, top: idx % 2 === 0 ? '8px' : '34px' },
-        title: `${it.time} ${it.title}`,
+        style: { left: `${pct.toFixed(2)}%`, top: idx % 2 === 0 ? '8px' : '34px', transform: tx },
+        title: `${it.time} JST ${it.title}`,
         text: `${it.time} ${it.title.slice(0, 22)}`,
       });
     })
@@ -128,15 +137,17 @@ function renderCloudStatus(data, p) {
   );
 
   const importPanel = cloudUiState.importOpen ? (() => {
+    const defaultDraft = JSON.stringify({
+      schema_version: data?.schema_version || '1.0.0',
+      updated_at: data?.updated_at || new Date().toISOString(),
+      spark_snapshot: data?.spark_snapshot || { schedules: [] },
+      cloud_nodes: nodes,
+    }, null, 2);
     const ta = h('textarea', {
       class: 'cloud-import-ta',
       placeholder: 'Google Drive の cloud-status.json の内容を貼り付けて保存します…',
-      value: JSON.stringify({
-        schema_version: data?.schema_version || '1.0.0',
-        updated_at: data?.updated_at || new Date().toISOString(),
-        spark_snapshot: data?.spark_snapshot || { schedules: [] },
-        cloud_nodes: nodes,
-      }, null, 2),
+      value: cloudUiState.importDraft != null ? cloudUiState.importDraft : defaultDraft,
+      oninput: (e) => { cloudUiState.importDraft = e.target.value; },
     });
     return h('div', { class: 'cloud-import-box' },
       h('div', { class: 'cloud-sec-sub', text: 'cloud-status.json を保存すると、Canban 起動時に自動で読み込まれます。' }),
@@ -148,19 +159,21 @@ function renderCloudStatus(data, p) {
           type: 'button',
           text: '保存して反映',
           onclick: async () => {
+            cloudUiState.importDraft = ta.value;
             try {
               const parsed = JSON.parse(ta.value);
               await bridge.callTool('canban_save_cloud_status', { payload: parsed });
               cloudUiState.importOpen = false;
+              cloudUiState.importDraft = null;
               cloudUiState.error = '';
-              await loadCloudStatus(p, { probe: false });
+              if (panes.includes(p)) await loadCloudStatus(p, { probe: false });
             } catch (err) {
               cloudUiState.error = `保存失敗: ${err.message}`;
-              renderCloudStatus(data, p);
+              if (panes.includes(p)) renderCloudStatus(data, p);
             }
           },
         }),
-        h('button', { class: 'cloud-btn', type: 'button', text: 'キャンセル', onclick: () => { cloudUiState.importOpen = false; cloudUiState.error = ''; renderCloudStatus(data, p); } })
+        h('button', { class: 'cloud-btn', type: 'button', text: 'キャンセル', onclick: () => { cloudUiState.importOpen = false; cloudUiState.importDraft = null; cloudUiState.error = ''; renderCloudStatus(data, p); } })
       )
     );
   })() : null;

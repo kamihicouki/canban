@@ -113,7 +113,7 @@ export function validateCloudStatusPayload(raw) {
     ? raw.cloud_nodes.map(normalizeNode).filter(Boolean)
     : [];
 
-  return {
+  const normalized = {
     schema_version: String(raw.schema_version || CLOUD_STATUS_SCHEMA_VERSION),
     updated_at: String(raw.updated_at || new Date().toISOString()),
     collector: String(raw.collector || 'canban-local'),
@@ -125,6 +125,10 @@ export function validateCloudStatusPayload(raw) {
     },
     cloud_nodes: cloudNodes,
   };
+  if (Buffer.byteLength(JSON.stringify(normalized), 'utf8') > MAX_PAYLOAD_BYTES) {
+    throw new Error(`正規化後の cloud-status JSON がサイズ上限（${MAX_PAYLOAD_BYTES} バイト）を超えています`);
+  }
+  return normalized;
 }
 
 export function saveCloudStatus({ dataDir, envPath = process.env.CANBAN_CLOUD_STATUS_PATH, payload }) {
@@ -237,12 +241,12 @@ export async function loadCloudStatus({
   for (const h of hosts || []) {
     if (!h || h.id === 'local') continue;
     const liveStatus = mapHostStateToStatus(h.status?.state);
-    const match = nodes.find((n) => n.id === h.id || n.name === h.label || n.id.includes(h.id));
+    const match = nodes.find((n) => n.id === h.id || n.name === h.label || n.id.endsWith(`-${h.id}`));
     if (match) {
       match.status = liveStatus;
       match.health_source = 'canban_host_live';
       match.last_heartbeat = new Date().toISOString();
-      if (h.status?.error) match.error = h.status.error;
+      match.error = h.status?.error || null;
     } else {
       nodes.push({
         id: String(h.id),

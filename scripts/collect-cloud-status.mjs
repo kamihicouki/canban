@@ -57,6 +57,9 @@ async function main() {
     cloud_nodes: [],
   };
 
+  if (args.in && !fs.existsSync(inputPath)) {
+    throw new Error(`Input file not found: ${inputPath}`);
+  }
   if (inputPath && fs.existsSync(inputPath)) {
     doc = validateCloudStatusPayload(JSON.parse(fs.readFileSync(inputPath, 'utf8')));
   }
