@@ -1,0 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+const [name, tokenFile] = process.argv.slice(2);
+const idx = {codex:0, antigravity:1}[name];
+if (!Number.isInteger(idx)) throw new Error('unknown local client');
+const token=JSON.parse(readFileSync(tokenFile,'utf8'))[idx];
+if (!/^[0-9a-f]{64}$/.test(token)) throw new Error('no token for local client');
+const remote = new Client({name:'canban-local-'+name,version:'0.1.0'});
+await remote.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:4518/mcp'),{requestInit:{headers:{Authorization:'Bearer '+token}}}));
+const server=new Server({name:'canban-agent-bridge',version:'0.1.0'},{capabilities:{tools:{}}});
+const only='canban_list_shared_cards';
+server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:(await remote.listTools()).tools.filter(t=>t.name===only)}));
+server.setRequestHandler(CallToolRequestSchema,({params})=>{
+  if (params.name!==only) return {isError:true,content:[{type:'text',text:'Unsupported tool'}]};
+  return remote.callTool(params);
+});
+server.onclose=()=>{void remote.close();};
+await server.connect(new StdioServerTransport());
