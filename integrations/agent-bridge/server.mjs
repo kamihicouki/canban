@@ -5,8 +5,20 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { tokenEntries } from './credentials.mjs';
+import { openInbox } from './inbox.mjs';
+import { callInboxTool, inboxTools, toolError, toolResult } from './inbox-tools.mjs';
 
 const hash = s => createHash('sha256').update(s).digest();
+const cardsTool = {
+  name: 'canban_list_shared_cards',
+  description: 'Read explicitly shared Canban task card titles only.',
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+};
+const inboxDefinitions = [...inboxTools].map(([name, { description, inputSchema, annotations }]) =>
+  ({ name, description, inputSchema, annotations }));
+
 export function sharedCards(dbPath, allowlistFile) {
   // No implicit export: a malformed or missing allowlist cannot expose a card.
   const ids = JSON.parse(readFileSync(allowlistFile, 'utf8'));
@@ -26,11 +38,11 @@ export function sharedCards(dbPath, allowlistFile) {
   } finally { db.close(); }
 }
 
-export function makeBridge({ tokens, origin, listCards }) {
-  if (!Array.isArray(tokens) || !tokens.length || tokens.length > 8 ||
-      tokens.some(token => typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token))) throw new Error('invalid token list');
-  const expected = tokens.map(token => hash('Bearer ' + token));
-  return createServer({requestTimeout:10000,headersTimeout:5000}, async (req,res) => {
+export function makeBridge({ tokens, origin, listCards, dataDirectory }) {
+  const expected = tokenEntries(tokens).map(({ agent, token }) => ({ agent, digest: hash('Bearer ' + token) }));
+  const agents = new Set(expected.map(({ agent }) => agent).filter(agent => agent !== null));
+  const inbox = agents.size ? openInbox(dataDirectory) : null;
+  const server = createServer({requestTimeout:10000,headersTimeout:5000}, async (req,res) => {
     const reply = (status, message) => {
       res.writeHead(status, {'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
       res.end(message);
@@ -39,11 +51,12 @@ export function makeBridge({ tokens, origin, listCards }) {
     if (!['/mcp','/v1/cards'].includes(req.url)) return reply(404,'Not found');
     if (req.headers.origin && req.headers.origin !== origin) return reply(403,'Forbidden');
     const supplied = hash(req.headers.authorization || '');
-    const authorized = expected.map(value => timingSafeEqual(supplied,value)).includes(true);
-    if (!authorized) {
+    const match = expected.map(({ digest }) => timingSafeEqual(supplied, digest)).indexOf(true);
+    if (match < 0) {
       res.setHeader('WWW-Authenticate','Bearer');
       return reply(401,'Unauthorized');
     }
+    const { agent } = expected[match];
     if (req.url === '/v1/cards') {
       if (req.method !== 'GET') { res.setHeader('Allow','GET'); return reply(405,'Method not allowed'); }
       try {
@@ -63,22 +76,23 @@ export function makeBridge({ tokens, origin, listCards }) {
       body = JSON.parse(Buffer.concat(data).toString('utf8'));
     } catch { return reply(400,'Invalid JSON'); }
     const mcp = new Server({name:'canban-agent-bridge',version:'0.1.0'}, {capabilities:{tools:{}}});
-    mcp.setRequestHandler(ListToolsRequestSchema, async () => ({tools:[{
-      name:'canban_list_shared_cards',
-      description:'Read explicitly shared Canban task card titles only.',
-      annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},
-      inputSchema:{type:'object',properties:{},additionalProperties:false}
-    }]}));
+    mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: agent === null ? [cardsTool] : [cardsTool, ...inboxDefinitions]
+    }));
     mcp.setRequestHandler(CallToolRequestSchema, async ({params}) => {
-      if (params.name !== 'canban_list_shared_cards' || Object.keys(params.arguments || {}).length) {
-        return {isError:true,content:[{type:'text',text:'Unsupported tool or arguments'}]};
+      if (params.name === cardsTool.name && !Object.keys(params.arguments || {}).length) {
+        try { return toolResult(listCards()); }
+        catch { return toolError('Shared cards unavailable'); }
       }
-      try { return {content:[{type:'text',text:JSON.stringify(listCards())}]}; }
-      catch { return {isError:true,content:[{type:'text',text:'Shared cards unavailable'}]}; }
+      const tool = inboxTools.get(params.name);
+      if (agent !== null && tool) return callInboxTool(tool, { inbox, agent, agents }, params.arguments);
+      return toolError('Unsupported tool or arguments');
     });
     const transport = new StreamableHTTPServerTransport({enableJsonResponse:true});
     res.once('close', () => { void mcp.close(); });
     try { await mcp.connect(transport); await transport.handleRequest(req,res,body); }
     catch { if (!res.headersSent) reply(500,'Request failed'); else res.end(); }
   });
+  if (inbox) server.once('close', () => inbox.close());
+  return server;
 }

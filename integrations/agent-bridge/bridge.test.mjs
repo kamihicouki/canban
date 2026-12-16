@@ -28,6 +28,7 @@ test('loopback projection, authentication, origin and tool isolation', async () 
     const listed = await client.callTool({name:'canban_list_shared_cards',arguments:{}});
     assert.deepEqual(JSON.parse(listed.content[0].text),[{id:'demo',title:'Public sample'}]);
     assert.equal((await client.callTool({name:'canban_send_prompt',arguments:{}})).isError,true);
+    assert.equal((await client.callTool({name:'canban_list_inbox',arguments:{}})).isError,true);
   } finally {
     await client.close(); server.closeAllConnections(); await new Promise(resolve=>server.close(resolve));
   }
