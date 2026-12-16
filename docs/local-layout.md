@@ -14,6 +14,7 @@
 | `<Canban保存先>/cache/claude-summaries.json` | Claude の会話ログの要約（題名・最初の依頼・件数・読み終えた位置）。起動時に増えた分だけ読むための控えで、消しても次の一覧で作り直す。会話の本文は保存しない |
 | `<Canban保存先>/cache/task-context/` | 通常ボード取得で観測したタスク別の担当会話要約。600の導出cacheで原本ではない。`get_task`は出典・取得時刻・5分の期限・未取得を示す。設定/アカウント/リンクのscopeが一致する場合だけ読む |
 | `<Canban保存先>/agent-bridges/` | Codex内のCanban MCPへ接続する一時的な探索レコード。会話・認証情報は保存しない |
+| `<Canban保存先>/agent-bridge/inbox.sqlite` | 名前付きトークンで有効にした Agent Bridge の受信箱。ボードとは別の SQLite に明示送信された本文と配送情報を保存する。ディレクトリは700、DBは600 |
 | `.local/chrome-main-test/` | 拡張の公開鍵・ID、ビルド記録、更新ロック |
 | `.local/backups/` | 配置移行・設定変更前の控え |
 
