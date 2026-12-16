@@ -7,7 +7,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const output = path.resolve(process.argv[2] || path.join(root, 'dist', 'canban-web-store.zip'));
+const args = process.argv.slice(2);
+const beta = args.includes('--beta');
+const positional = args.filter(arg => arg !== '--beta');
+if (positional.length > 1 || positional.some(arg => arg.startsWith('--'))) throw new Error('Usage: package-chrome-web-store.mjs [--beta] [output.zip]');
+const output = path.resolve(positional[0] || path.join(root, 'dist', beta ? 'canban-beta-web-store.zip' : 'canban-web-store.zip'));
 const buildScript = path.join(root, 'scripts', 'build-chrome.mjs');
 if (!fs.existsSync(buildScript)) throw new Error('Chrome 拡張本体の変更を先に取り込んでください（scripts/build-chrome.mjs が必要です）');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'canban-store-'));
@@ -22,6 +26,16 @@ try {
   const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'manifest.json'), 'utf8'));
   if (manifest.manifest_version !== 3 || !/^\d+(\.\d+){0,3}$/.test(manifest.version) || manifest.version.split('.').some(n => +n > 65535) || manifest.version.split('.').every(n => +n === 0)) throw new Error('Invalid Chrome manifest version');
   if (JSON.stringify(manifest.permissions) !== '["nativeMessaging"]' || manifest.host_permissions?.length || manifest.optional_permissions?.length || manifest.optional_host_permissions?.length || manifest.content_scripts?.length) throw new Error('Permissions changed: update and review CHROMEWEBSTORE.md before packaging');
+  if (beta) {
+    manifest.name = 'Canban BETA';
+    manifest.description = 'THIS EXTENSION IS FOR BETA TESTING. Codex / Claude Code のセッションをカンバンで管理するテスト版です。';
+    manifest.action.default_title = manifest.name;
+    const boardPath = path.join(temp, 'board.js');
+    const board = fs.readFileSync(boardPath, 'utf8');
+    const stableHost = "chrome.runtime.connectNative('com.kamihicouki.canban')";
+    if (board.split(stableHost).length !== 2) throw new Error('Native Messaging connection does not match stable host');
+    fs.writeFileSync(boardPath, board.replace(stableHost, "chrome.runtime.connectNative('com.kamihicouki.canban_beta')"));
+  }
   manifest.homepage_url = 'https://github.com/kamihicouki/canban';
   manifest.icons = {};
   fs.mkdirSync(path.join(temp, 'icons'));

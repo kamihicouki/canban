@@ -1,0 +1,68 @@
+name: Chrome Web Store BETA
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'package: ZIPだけ作成 / upload: BETA項目の下書きへアップロード（公開なし）'
+        type: choice
+        options: [package, upload]
+        default: package
+
+permissions:
+  contents: read
+concurrency:
+  group: chrome-web-store-beta
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/chrome-web-store.test.mjs tests/chrome-web-store-beta.test.mjs
+      - run: node scripts/package-chrome-web-store.mjs --beta
+      - uses: actions/upload-artifact@v4
+        with:
+          name: canban-beta-web-store
+          path: |
+            dist/canban-beta-web-store.zip
+            dist/canban-beta-web-store.zip.sha256
+          if-no-files-found: error
+
+  upload:
+    needs: package
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'upload'
+    runs-on: ubuntu-latest
+    environment: chrome-web-store-beta
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: canban-beta-web-store
+          path: dist
+      - name: Upload only to Canban BETA
+        env:
+          CWS_BETA_EXTENSION_ID: ${{ vars.CWS_BETA_EXTENSION_ID }}
+          CWS_PRODUCTION_EXTENSION_ID: ${{ vars.CWS_PRODUCTION_EXTENSION_ID }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_BETA_PUBLISHER_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_BETA_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_BETA_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_BETA_REFRESH_TOKEN }}
+          CWS_PACKAGE_PATH: ${{ github.workspace }}/dist/canban-beta-web-store.zip
+          CWS_REPORT_PATH: dist/canban-beta-web-store-receipt.json
+        run: |
+          (cd dist && sha256sum -c canban-beta-web-store.zip.sha256)
+          export CWS_PACKAGE_SHA256="$(cut -d ' ' -f1 dist/canban-beta-web-store.zip.sha256)"
+          node scripts/upload-chrome-web-store-beta.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: canban-beta-web-store-receipt
+          path: dist/canban-beta-web-store-receipt.json
+          if-no-files-found: error
