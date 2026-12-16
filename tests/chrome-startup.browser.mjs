@@ -70,7 +70,7 @@ test('the built Chrome extension survives controls before data, failed load and 
   });
   if (process.env.CANBAN_STARTUP_ARTIFACT_DIR) fs.cpSync(path.resolve(process.env.CANBAN_STARTUP_ARTIFACT_DIR), extension, { recursive: true });
   else {
-    const build = spawnSync(process.execPath, ['scripts/build-chrome.mjs', '--outdir', extension], { cwd: root, encoding: 'utf8' });
+    const build = spawnSync(process.execPath, ['scripts/build-chrome.mjs', '--branch', 'main', '--outdir', extension], { cwd: root, encoding: 'utf8' });
     assert.equal(build.status, 0, build.stderr);
   }
   // A test-only public key makes the isolated unpacked extension's origin deterministic.
@@ -214,5 +214,46 @@ test('the built Chrome extension survives controls before data, failed load and 
   }
   assert.deepEqual(errors, [], 'built extension has no uncaught startup/interaction errors');
   assert.deepEqual(consoleErrors, [], 'built extension has no console errors');
+  // A real unpacked Chrome install sees disk changes without restarting the old page.
+  if (!process.env.CANBAN_STARTUP_ARTIFACT_DIR) {
+    const infoPath = path.join(extension, 'build-info.json');
+    const originalManifest = fs.readFileSync(manifestPath);
+    const next = JSON.parse(originalManifest);
+    const parts = next.version.split('.').map(Number);
+    parts[parts.length - 1]++;
+    next.version = parts.join('.');
+    const bytes = JSON.stringify(next);
+    const info = JSON.parse(fs.readFileSync(infoPath));
+    info.version = next.version;
+    info.files['manifest.json'] = createHash('sha256').update(bytes).digest('hex');
+    fs.writeFileSync(infoPath, JSON.stringify(info));
+    // Observe actual extension-resource reads, rather than assuming a focus handler ran.
+    await run(`{
+      const originalFetch = window.fetch;
+      window.__checkedBuild = 0;
+      window.fetch = async (...args) => {
+        const url = String(args[0]);
+        try { return await originalFetch(...args); }
+        finally { if (url.includes('/build-info.json?')) window.__checkedBuild++; }
+      };
+    }`);
+    const checkDisk = 'window.dispatchEvent(new Event("focus"))';
+    await pause(1100);
+    await run(checkDisk);
+    await until(() => run('window.__checkedBuild > 0'), 'new build-info read');
+    // Clicking is impossible without promotion, even with metadata advertising the new version.
+    assert.equal(await run('document.querySelector("#localUpdateBtn").hidden'), true);
+    assert.equal(await run('chrome.runtime.getManifest().version'), testManifest.version);
+    fs.writeFileSync(manifestPath, bytes);
+    await pause(1100);
+    await run(checkDisk);
+    await until(() => run('!document.querySelector("#localUpdateBtn").hidden'), 'synchronized build notification');
+    assert.equal(await run('document.querySelector("#localUpdateBtn").textContent'), `更新 ${next.version}`);
+    await run('window.confirm = () => false; document.querySelector("#localUpdateBtn").click()');
+    assert.equal(await run('chrome.runtime.getManifest().version'), testManifest.version, 'declining leaves the loaded extension alone');
+    // A real reload closes this extension tab. Return from evaluate before the asynchronous digest checks finish.
+    await run('window.confirm = () => true; document.querySelector("#localUpdateBtn").click()');
+    await until(async () => (await targets()).every(t => t.id !== page.id || !t.url.startsWith(extensionOrigin)), 'extension tab closed by Chrome reload');
+  }
   if (evidenceDirectory) fs.writeFileSync(path.join(evidenceDirectory, 'startup-metrics.json'), JSON.stringify({ generatedExtension: extensionOrigin, runtimeHashes, viewport: [1280, 800], nativeTransport: 'isolated controlled fake', observations }, null, 2));
 });
