@@ -25,8 +25,10 @@ let html = boardHtml({ version: pkg.version, embedFonts: false });
 const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/gi)];
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
 if (styles.length !== 1 || scripts.length !== 1) throw new Error('Chrome build expects one inline style block and one inline board script');
-const css = styles[0][1].trim();
-const js = scripts[0][1].trim();
+const statusCss = '.canban-update-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}';
+const css = styles[0][1].trim() + (branchMode ? '\n' + statusCss : '');
+const updateScript = branchMode ? fs.readFileSync(path.join(root, 'chrome', 'local-update.js'), 'utf8').trim() : '';
+const js = [scripts[0][1].trim(), updateScript].filter(Boolean).join('\n;\n');
 html = html.replace(styles[0][0], '<link rel="stylesheet" href="board.css">');
 html = html.replace(scripts[0][0], '<script src="board.js" defer></script>');
 
