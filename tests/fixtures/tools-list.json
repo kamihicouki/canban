@@ -71,6 +71,7 @@
     "canban_cancel_start_session",
     "canban_acknowledge_desktop_launch",
     "canban_get_desktop_launch_draft",
+    "canban_import_board_work",
     "canban_get_task",
     "canban_append_task_note",
     "canban_link_session",
@@ -182,6 +183,7 @@
     "canban_cancel_start_session": "facab5f3ef4815c0419ec9de03f4fc3c8416fbb566f53719c999bbce88815616",
     "canban_acknowledge_desktop_launch": "36adcc8d2179eb810ab2ce6093dd7b7ecc133f587191002de7577f39cf437495",
     "canban_get_desktop_launch_draft": "8f20ef2d8a8de25b9cacf4acddc80882f3e9a8494389aa41d87e252af9255812",
+    "canban_import_board_work": "971cc29bbd49ad8f27422555b6e9afc62adccadcbafe9ae362ff398956068551",
     "canban_get_task": "e07e85191c9e5a6965c2c7c22d6c37d449b9b70fc34960608855c5a59e990ffb",
     "canban_append_task_note": "7f2595ec36358ba443ba4e2f31ad8b9cd4f78a62f286bd16b1871fb1a9a9c577",
     "canban_link_session": "3a4ba92acfe2f7669ce5f62118bbccdc67b6dc7badc429a6812ce27a87fe1a31",
@@ -221,5 +223,5 @@
     "canban_get_ui_state": "3805f9b9bd60f6dc1df6bd8e58b00fcf0e0065e0354aa4e8e515df843f33b521",
     "canban_save_ui_state": "3e75c3bdc052134c461074b189d68c3520787c65e382eaf1f4391e85b0298859"
   },
-  "all": "3aa495b96eafd9e564cd9f93817bc76a0e82b9d033e97eed04fe643880fa6c9e"
+  "all": "0792c54211aff18ce8a100f60e01adc171098e04b56eef20d7538ef441467eae"
 }

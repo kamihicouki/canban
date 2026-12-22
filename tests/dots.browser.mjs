@@ -32,6 +32,19 @@ test('dot visibility, cloud restrictions and board/time-axis screenshots in Chro
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }), errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const timeline = async () => {
+    await page.locator('#sideBtn').focus();
+    await page.keyboard.press('i');
+    await page.locator('.inbox').waitFor();
+    const closed = page.locator('.inbox-unbundled:not([open]) > summary');
+    if (await closed.count()) await closed.click();
+  };
+  const boardView = async () => {
+    await page.locator('#sideBtn').focus();
+    await page.keyboard.press('i'); // timeline → Gantt → board
+    await page.keyboard.press('i');
+    await page.locator('.card.face').first().waitFor();
+  };
   const palette = async text => { await page.keyboard.press('Meta+k'); await page.locator('.palette input').fill(text); await page.locator('.palette .picker-row').first().click(); };
   const call = (name, args = {}) => page.evaluate(async ({ name, args }) => (await (await fetch('/rpc', { method: 'POST', body: JSON.stringify({ name, arguments: args }) })).json()).result, { name, args });
   await page.goto(`http://127.0.0.1:${port}/direct?theme=light`);
@@ -44,6 +57,7 @@ test('dot visibility, cloud restrictions and board/time-axis screenshots in Chro
     console.error('dot state', await page.locator('#filterChips').innerText(), errors);
     throw e;
   });
+  assert.match(await page.locator('.card.face[data-card-id="codex:dot-created"] .work-observation').innerText(), /保存分.*更新開始.*稼働不明/);
   await palette('dotのセッションだけ表示');
   await page.locator('.filter-chip').filter({ hasText: 'dotだけ' }).waitFor();
   assert.equal(await page.locator('.card.face:not(.task):not([data-card-id="codex:dot-created"])').count(), 0);
@@ -56,15 +70,15 @@ test('dot visibility, cloud restrictions and board/time-axis screenshots in Chro
   assert.equal(await page.locator('#q').inputValue(), '');
   assert.equal(await page.locator('.filter-chip').count(), 0);
   await page.locator('#sideBtn').focus();
-  const screenshots = path.join(root, 'docs/design/dot-sessions'); await fs.mkdir(screenshots, { recursive: true });
+  const screenshots = process.env.CANBAN_DOT_SHOTS || path.join(root, 'docs/design/dot-sessions'); await fs.mkdir(screenshots, { recursive: true });
   for (const theme of ['light', 'dark']) {
     await palette(`色: ${theme === 'light' ? 'ライト' : 'ダーク'}`);
     await page.screenshot({ path: path.join(screenshots, `board-${theme}.png`) });
-    await page.keyboard.press('i'); await page.locator('.irow[data-card-id="codex:dot-created"] .dot-pill').waitFor();
+    await timeline(); await page.locator('.irow[data-card-id="codex:dot-created"] .dot-pill').waitFor();
     await page.locator(`.irow[data-card-id="${task.cardId}"]`).click();
-    await page.locator('#paneLayer.docked .glyph[aria-label="状態未取得"]').first().waitFor();
+    await page.locator("#paneLayer.docked").getByText(/担当会話: 状態未取得/).first().waitFor();
     await page.screenshot({ path: path.join(screenshots, `timeline-${theme}.png`) });
-    await page.keyboard.press('i'); await page.locator('.card.face[data-card-id="codex:dot-created"]').waitFor();
+    await boardView(); await page.locator('.card.face[data-card-id="codex:dot-created"]').waitFor();
   }
   await page.locator('.card.face[data-card-id="codex:dot-created"]').click();
   await page.locator('.pane .dot-pill').waitFor();
@@ -73,7 +87,7 @@ test('dot visibility, cloud restrictions and board/time-axis screenshots in Chro
   await page.keyboard.press('d'); await page.locator('.th-side:not([hidden])').waitFor();
   assert.equal(await page.locator('.resume-box').getByRole('button', { name: '新規ウィンドウ', exact: true }).count(), 0);
   await page.locator('.th-side details[data-sec="detail"] summary').click();
-  await page.getByText('保存済み情報の更新', { exact: true }).waitFor();
+  await page.getByText('保存済み情報の更新開始', { exact: true }).waitFor();
   await page.screenshot({ path: path.join(screenshots, 'detail-dark.png') });
   const terminal = await call('canban_open_session', { cardId: 'codex:dot-created', route: 'terminal' });
   assert.equal(terminal.isError, true); assert.match(JSON.stringify(terminal), /クラウド/);
@@ -88,7 +102,7 @@ test('dot visibility, cloud restrictions and board/time-axis screenshots in Chro
   await page.locator(`.card.face[data-card-id="${task.cardId}"]`).click();
   await page.locator('.pane .cx-place').waitFor();
   assert.match(await page.locator('.pane .cx-place').innerText(), /このマシン/);
-  await page.locator('.pane .cx-place button').click();
+  await page.locator('.pane .cx-place').getByRole('button', { name: 'マシン', exact: true }).click();
   assert.doesNotMatch(await page.locator('.popover').innerText(), /Codex Cloud/);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape'); await page.locator('#paneLayer').waitFor({ state: 'hidden' });
@@ -101,12 +115,12 @@ test('dot visibility, cloud restrictions and board/time-axis screenshots in Chro
     json.result.structuredContent.dispatch.settings.enabled = false;
     await route.fulfill({ response, json });
   });
-  await page.locator('#sideBtn').focus(); await page.keyboard.press('i');
+  await timeline();
   await page.locator('.irow[data-card-id="claude:c2"]').click();
   // The 時間軸 docks the card itself: the same input as the overlay, switched off.
   await page.locator('#paneLayer.docked').getByText('指示の送信は設定でオフになっています（⚙ 設定）。', { exact: true }).waitFor();
   assert.doesNotMatch(await page.locator('#paneLayer.docked .pane').innerText(), /\bnull\b/);
-  await page.locator('#sideBtn').focus(); await page.keyboard.press('i');
+  await boardView();
   await page.locator('.side-sec-filters button').filter({ hasText: /^dotだけ$/ }).click();
   await page.locator('.filter-chip').filter({ hasText: 'dotだけ' }).waitFor();
   await page.reload(); await page.locator('.filter-chip').filter({ hasText: 'dotだけ' }).waitFor();

@@ -49,3 +49,26 @@ test('unspecified report source is never attributed to an agent', () => {
  const info=m.workOverview({kind:'task',handoff:{nextAction:{text:'確認する',source:'reported',at:10}}});
  assert.equal(info.nextSource,'報告者の提案（報告元未指定）');
 });
+
+test('age labels expire at 24 hours in an open view without a board call', () => {
+  const source = fs.readFileSync(new URL('../ui/card-face.js', import.meta.url), 'utf8');
+  const nodes = [];
+  const { observationTime, expireObservations } = vm.runInNewContext(
+    source.slice(source.indexOf('function observationTime'), source.indexOf('function observationLabel')) +
+    '\n({ observationTime, expireObservations })', {
+      fmtDate: String,
+      h: (_, attrs) => ({ textContent: attrs.text, dataset: { staleAt: attrs['data-stale-at'] } }),
+      document: { querySelectorAll: () => nodes.filter(n => n.dataset.staleAt) }
+    });
+  const now = Date.parse('2025-01-02T00:00:00Z');
+  const [near] = observationTime(now - 86400000 + 1, '観測', now);
+  const [recent] = observationTime(now, '更新開始', now);
+  nodes.push(near, recent);
+  assert.equal(observationTime(null, '観測', now), '観測日時不明');
+  assert.equal(observationTime(now + 1, '更新開始', now), '更新開始日時不明');
+  assert.equal(near.textContent, '最新');
+  expireObservations(now + 1);
+  assert.equal(near.textContent, '古い');
+  assert.equal(near.dataset.staleAt, undefined);
+  assert.equal(recent.textContent, '最新');
+});

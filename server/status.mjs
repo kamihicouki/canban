@@ -159,6 +159,7 @@ export async function localStatus(session, now = Date.now()) {
   session.activity = null;
   session.signals = null;
   session.lastSaid = null;
+  session.statusKnown = false;
   if (!session.sourcePath || (session.updatedAt || 0) < now - RECENT_MS) return 'idle';
   const realFile = String(session.sourcePath).split('#')[0];
   const st = await stat(realFile);
@@ -186,9 +187,10 @@ export async function localStatus(session, now = Date.now()) {
         steps: list.slice(0, 12),
       };
     }
-    hit = { mtimeMs: st.mtimeMs, size: st.size, desktopStatus: session.desktopStatus, raw, activity, signals, lastSaid: lastSaidOf(items) };
+    hit = { mtimeMs: st.mtimeMs, size: st.size, desktopStatus: session.desktopStatus, known: raw !== 'idle', raw, activity, signals, lastSaid: lastSaidOf(items) };
     cache.set(session.sourcePath, hit);
   }
+  session.statusKnown = hit.known;
   const status = settle(hit.raw, st.mtimeMs, now);
   session.signals = hit.signals;
   session.lastSaid = hit.lastSaid;
@@ -205,7 +207,8 @@ export async function annotateStatus(sessions, now = Date.now()) {
       if (s.host && s.host.local === false) {
         const recent = (s.updatedAt || 0) >= now - RECENT_MS;
         const raw = s.agent === 'claude' ? refineClaude(s.rawStatus, s.desktopStatus) : s.rawStatus;
-        s.status = recent && raw && s.statusMtimeMs ? settle(raw, s.statusMtimeMs, now) : 'idle';
+        s.statusKnown = !!(recent && STATUSES.includes(raw) && raw !== 'idle' && s.statusMtimeMs > 0);
+        s.status = s.statusKnown ? settle(raw, s.statusMtimeMs, now) : 'idle';
       } else {
         s.status = await localStatus(s, now);
       }

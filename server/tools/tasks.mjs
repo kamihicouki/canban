@@ -24,8 +24,20 @@ export function createTaskTools({ store }) {
   ];
 }
 
-export function taskTools({ store }) {
+export function taskTools({ store, requireLoopUi }) {
   return [
+  appTool('canban_import_board_work', '作業を手動で取り込む', {
+    uiToken: { type: 'string' }, workspace: { type: 'string' },
+    groups: { type: 'array', minItems: 1, maxItems: 12, items: {
+      type: 'object', required: ['agent', 'text'], additionalProperties: false,
+      properties: { agent: { type: 'string' }, text: { type: 'string' }, observedAt: { type: 'string' } }
+    } },
+    resolutions: { type: 'array', maxItems: 200, items: {
+      type: 'object', required: ['key', 'choice'], additionalProperties: false,
+      properties: { key: { type: 'string' }, choice: { type: 'string' } }
+    } },
+    observedAt: { type: 'string' }, confirmation: { type: 'string' }
+  }, ['uiToken', 'workspace', 'groups'], args => store.importBoardWork(requireLoopUi(args))),
   {
     name: 'canban_get_task', title: 'タスクと引継ぎを読む',
     description: '保存済みのタスク目的・所属・紐付け・追記報告と、通常ボード取得で保存された担当会話の薄い要約を読み取り専用で返す。linkedSessionContextの出典・取得時刻・fresh/stale/unavailableを確認すること。freshも過去のboard snapshotでlive状態の保証ではない。キャッシュが無くてもprovider全件再走査・会話本文取得・認証は起動しない。nextActionは報告者の提案で、人による確認ではない。',

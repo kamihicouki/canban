@@ -28,6 +28,8 @@ import { RemotePool } from './remote/pool.mjs';
 import { launchInfo } from './agents.mjs';
 import { claudeResumeAccounts, groupClaudeResumeAccounts } from './claude-handoff.mjs';
 import { installedTerminals } from './launcher.mjs';
+import { workObservation } from './skydive.mjs';
+import { manualTaskSessionState } from './card-relations.mjs';
 import { annotateStatus, STATUSES } from './status.mjs';
 import { currentLimits, cardSignals, limitsByAccount } from './signals.mjs';
 import { configureAccounts, accountsView, accountName } from './accounts.mjs';
@@ -249,7 +251,7 @@ function matches(session, card, f, labelsById, hits, dir) {
     if (f.dirName === '__none' ? dn : dn !== f.dirName) return false;
   }
   if (f.label && (f.label === '__none' ? card?.labels?.length : !card?.labels?.includes(f.label))) return false;
-  if (f.status && (session.status || 'idle') !== f.status) return false;
+  if (f.status && (session.statusKnown === false || (session.status || 'idle') !== f.status)) return false;
   if (!f.includeArchived && session.archived) return false;
   if (!f.includeSubagents && session.subagent) return false;
   if (f.pinnedOnly && !session.pinnedInAgent) return false;
@@ -534,11 +536,6 @@ export function matchPending(state, sessions) {
   return resolved;
 }
 
-const STATUS_RANK = { running: 4, waiting: 5, aborted: 3, completed: 2, idle: 1 };
-function aggregateStatus(list) {
-  return list.reduce((best, s) => (STATUS_RANK[s] > STATUS_RANK[best] ? s : best), 'idle');
-}
-
 // Evaluate the automatic-move rules against current statuses and apply the moves.
 // A session linked to a task card moves the task card instead.
 export async function runRules(store, state, sessions, now = Date.now(), { ruleId } = {}) {
@@ -801,7 +798,7 @@ async function buildBoardImpl(store, rawFilters = {}, { force = false, readOnly 
   for (const [id, t] of taskEntries(state)) {
     const allLinks = [...new Set(t.links || [])].map((sid) => byId.get(sid)).filter(Boolean);
     const links = allLinks.filter(s => (filters.includeArchived || !s.archived));
-    const status = aggregateStatus(links.map((x) => x.status || 'idle'));
+    const { status, statusKnown, statusPartial } = manualTaskSessionState({ links, linkedSessionIds: t.links });
     const taskUpdatedAt = typeof t.updatedAt === 'number' ? t.updatedAt : Date.parse(t.updatedAt) || 0;
     const updatedAt = Math.max(t.createdAt || 0, taskUpdatedAt, ...links.map((x) => x.updatedAt || 0), ...(loopSummaries[id]?.cycles || []).map(c => c.updatedAt));
     const context = effectiveTaskContext(t, links);
@@ -846,6 +843,7 @@ async function buildBoardImpl(store, rawFilters = {}, { force = false, readOnly 
       id,
       kind: 'task',
       title: t.title,
+      ...(t.skydive ? { workObservation: workObservation(t.skydive) } : {}),
       description: t.description || '',
       loop: loopSummaries[id] || null,
       handoff: taskHandoffSummary(t),
@@ -869,7 +867,7 @@ async function buildBoardImpl(store, rawFilters = {}, { force = false, readOnly 
       target: t.target || null,
       launchSelection: t.launchSelection || null,
       launchReceipts: t.launchReceipts || [],
-      links: links.map((x) => ({ id: x.id, sourceView: compactSourceView(x.sourceView || sessionSourceView(x)), capabilities: compactCapabilities(capabilitiesFor({ session: x })), cwd: x.cwd || null, branch: x.branch || null, agent: x.agent, surface: inferSurface(x), account: x.account || null, title: x.title, last: x.lastSaid || null, unread: (x.updatedAt || 0) > Math.max(seenAll, state.cards[x.id]?.seenAt || 0, t.seenAt || 0), requests: reqs.get(x.id) || null, status: x.status || 'idle', statusKnown: x.statusKnown !== false, signals: cardSignals(x.signals), activity: x.activity || null, dot: x.dot || null, sourceKind: x.sourceKind || null, subagent: !!x.subagent, sessionKind: x.sessionKind, host: x.host?.local === false ? { id: x.host.id, label: x.host.label } : null, createdAt: x.createdAt, updatedAt: x.updatedAt })),
+      links: links.map((x) => ({ id: x.id, sourceView: compactSourceView(x.sourceView || sessionSourceView(x)), capabilities: compactCapabilities(capabilitiesFor({ session: x })), cwd: x.cwd || null, branch: x.branch || null, agent: x.agent, surface: inferSurface(x), account: x.account || null, title: x.title, last: x.lastSaid || null, unread: (x.updatedAt || 0) > Math.max(seenAll, state.cards[x.id]?.seenAt || 0, t.seenAt || 0), requests: reqs.get(x.id) || null, status: x.status || 'idle', statusKnown: x.statusKnown !== false, signals: cardSignals(x.signals), activity: x.activity || null, dot: x.dot || null, sourceKind: x.sourceKind || null, ...(x.cloud ? { cloud: { cachedAt: x.cloud.cachedAt } } : {}), subagent: !!x.subagent, sessionKind: x.sessionKind, host: x.host?.local === false ? { id: x.host.id, label: x.host.label } : null, createdAt: x.createdAt, updatedAt: x.updatedAt })),
       linkedSessionIds: [...(t.links || [])],
       missingLinks: (t.links || []).length - allLinks.length,
       pending: (t.pending || []).map((p) => ({ agent: p.agent, startedAt: p.startedAt, expired: now - p.startedAt > PENDING_MS })),
@@ -881,7 +879,9 @@ async function buildBoardImpl(store, rawFilters = {}, { force = false, readOnly 
       priority: t.priority || null,
       due: t.due || null,
       placed: true,
-      status,
+      status: status ?? 'idle',
+      statusKnown,
+      statusPartial,
       unread: links.some((x) => (x.updatedAt || 0) > Math.max(seenAll, t.seenAt || 0)),
       autoMoved: t.movedBy ? { ruleId: t.movedBy.ruleId, at: t.movedBy.at } : null,
       pr: prView(links.map((x) => x.pr).find(Boolean)),

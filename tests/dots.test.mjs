@@ -58,6 +58,25 @@ test('cached cloud sessions cannot produce terminal commands, headless turns or 
 });
 
 
+test('one board contains Codex sessions, cached Dots and ordered Skydive work', async () => {
+  const { parseWorkText, planWork, workConfirmation } = await import('../server/work-text.mjs');
+  const { skydiveRows } = await import('../server/skydive.mjs');
+  const { snapshot, agent } = parseWorkText('進行中\n- [a] 検証\n次に行う\n- [b] 報告', 'demo', '2026-01-01T00:00:00.000Z');
+  const confirmation = workConfirmation(planWork(await store.load(), skydiveRows(snapshot, agent), agent));
+  await store.importSkydive(snapshot, { agent, confirmation });
+  const board = await buildBoard(store, { days: 0, dotScope: 'all' }, { readOnly: true });
+  const cards = board.lists.flatMap(list => list.cards);
+  assert.ok(cards.some(card => card.agent === 'codex' && !card.dot && card.preview));
+  assert.ok(cards.some(card => card.dot && card.preview));
+  for (const [listId, title] of [['doing', '[Skydive・進行中] 検証'], ['inbox', '[Skydive・次 1] 報告']]) {
+    const list = board.lists.find(item => item.id === listId);
+    assert.ok(list.cards.some(card => card.kind === 'task' && card.title === title && card.statusKnown === false));
+    const record = list.cards.find(card => card.title === title);
+    assert.deepEqual(record.workObservation, { agent: 'Skydive', source: 'file', phase: listId === 'doing' ? '進行中' : '次 1', observedAt: snapshot.observedAt, freshness: 'stale' });
+    assert.equal(record.skydive, undefined);
+  }
+});
+
 test('board defaults exclude dots; all and only work with task links and saved views', async () => {
   const before = fx.snapshot();
   const cards = b => b.lists.flatMap(l => l.cards);
@@ -72,6 +91,13 @@ test('board defaults exclude dots; all and only work with task links and saved v
   assert.ok(cards(await buildBoard(store, { days: 0 })).some(c => c.id === task.cardId));
   const only = cards(await buildBoard(store, { days: 0, dotScope: 'only' }));
   assert.ok(only.some(c => c.id === task.cardId)); assert.ok(!only.some(c => !c.dot && c.kind !== 'task'));
+  assert.equal(only.find(c => c.id === task.cardId).statusKnown, false);
+  assert.deepEqual(only.find(c => c.id === task.cardId).links[0].cloud, { cachedAt: created.cloud.cachedAt });
+  await store.linkSession({ taskId: task.cardId, sessionId: 'claude:missing' });
+  const unavailable = cards(await buildBoard(store, { days: 0, dotScope: 'all' })).find(c => c.id === task.cardId);
+  assert.equal(unavailable.statusPartial, true);
+  assert.equal(unavailable.statusKnown, false);
+  assert.equal(unavailable.missingLinks, 1);
   const view = await store.saveView({ name: 'dotだけ', filters: { dotScope: 'only' } });
   assert.equal((await store.load()).settings.views.find(v => v.id === view.id).filters.dotScope, 'only');
   assert.deepEqual(fx.snapshot(), before, 'Codex and Claude source files remain unchanged');

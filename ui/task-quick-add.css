@@ -62,3 +62,13 @@
 }
 
 .session-fields .creation-field { margin-bottom: 12px; }
+
+.work-import h2 { margin: 0; font-size: 20px; }
+.work-import p { font-size: 14px; line-height: 1.5; }
+.work-import section { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; padding: 12px; background: var(--modal-panel); border-radius: 8px; margin-bottom: 10px; }
+.work-import section label { margin: 0; }
+.work-import section label:not(:first-child) { grid-column: 1 / -1; }
+.work-import article { display: grid; grid-template-columns: 7em 1fr; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--btn-subtle-hover); overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
+.work-import article strong { color: var(--accent); }
+.work-import article div div { color: var(--list-muted); }
+.work-import button:disabled { opacity: .55; cursor: default; }
