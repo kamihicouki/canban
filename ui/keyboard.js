@@ -159,6 +159,7 @@ const SHORTCUTS = [
     ['/', '検索にフォーカス（Esc でクリア、↓ / Enter で最初のカードへ）'], ['⌘K / Ctrl+K', `コマンドパレット（カード・ビュー・${T.category}・操作を検索して実行）`],
     ['p', `${T.category}・元アプリで絞り込み`], ['b', 'サイドバーの開閉'], ['Shift+G', 'レーン（グループ分け）の軸を選ぶ'], ['[ / ]', '前 / 次のスイムレーンへ'],
     ['c', '作成ダイアログを開く'], ['1〜9', '保存したビューに切り替え'], ['a', '分析を開く / 閉じる'], ['Shift+O', '軌道シートを開く / 閉じる'], ['Shift+L', 'タスクの改善ループへ'], ['r', '再読み込み'], ['?', 'この一覧'],
+    ['Shift+I', '作業を取り込む'],
   ]],
   ['時間（寿命）', [
     ['i', 'ボード → 時間軸 → ガント → ボードを切り替え'], ['時間の帯で ← →', '日を移動（Home / End で最古 / 今日）。Enter で照らす'],
@@ -257,6 +258,7 @@ async function commandPalette() {
     { label: '再読み込み', run: () => paneLayer.hidden ? load({ refresh: true }) : openCard(panes[0].id), hint: 'r' },
     { label: 'すべて既読にする', run: () => act('canban_mark_all_seen', {}, { okMsg: 'すべて既読にしました' }) },
     { label: state.sideOpen ? 'サイドバーを閉じる' : 'サイドバーを開く', run: () => toggleSidebar(), hint: 'b' },
+    { label: '作業を取り込む（プレーンテキスト）', run: () => openWorkImport(), hint: 'Shift+I' },
     { label: '作成（タスクカード / 今すぐ始める）', run: () => taskQuickAdd.open(), hint: 'c' },
     ...(!paneLayer.hidden && focusedPane()?.canCopyTaskImages?.() ? [{ label: 'タスク: 添付画像をコピー', run: () => focusedPane()?.copyTaskImages(), hint: 'Tab → Enter' }] : []),
     ...(taskQuickAdd.sessionDraft?.startResult?.state === 'opened' && taskQuickAdd.sessionDraft.startResult.imageIds?.length && (taskQuickAdd.sessionDraft.startResult.attachmentCopyAvailable ?? taskQuickAdd.targets?.desktopCapabilities?.clipboardImages) ? [{ label: '添付画像をコピー', run: () => taskQuickAdd.copySessionImages(), hint: 'Tab → Enter' }] : []),
@@ -376,7 +378,7 @@ document.addEventListener('keydown', (e) => {
     j: () => stepDisplayedCard(1), k: () => stepDisplayedCard(-1),
     '/': focusSearch, '?': showShortcuts, b: () => toggleSidebar(), '[': () => stepLane(-1), ']': () => stepLane(1),
     r: refreshBoard, a: toggleAnalytics, u: () => toggleView('usage'),
-    c: quickAdd, v: () => slackUi.toggle(), p: () => scopePicker($('#logo')), i: toggleBoardView,
+    I: () => openWorkImport(), c: quickAdd, v: () => slackUi.toggle(), p: () => scopePicker($('#logo')), i: toggleBoardView,
     Escape: state.lens ? () => pinLens(null) : null,
   }[k];
   if (run) { e.preventDefault(); return run(); }

@@ -1,7 +1,7 @@
 // Kanban state store. This is the only module that writes to disk, and it only
 // writes inside the configured Canban data directory.
 import { isMainThread, proxyStore } from './sqlite-client.mjs';
-import { readBoard, writeBoard, transaction, currentFence, db, bump, readTransaction } from './sqlite-backend.mjs';
+import { readBoard, writeBoard, revision, transaction, currentFence, db, bump, readTransaction } from './sqlite-backend.mjs';
 import { defaultAccounts, normalizeAccounts, applyAccountPatch } from './accounts-settings.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -12,6 +12,8 @@ import { appendTaskHandoff } from './task-handoff.mjs';
 import { legacySessionCategory, migrateSourceData, resolveCategory, normalizeSourceSelections, normalizeCategoryBindings } from './category-bindings.mjs';
 import { sessionSourceView, sourceKey } from './source-model.mjs';
 import { validateSourceFilterCompatibility } from './source-filters.mjs';
+import { parseWorkText, planWork, workConfirmation } from './work-text.mjs';
+import { skydiveRows } from './skydive.mjs';
 import { attachSlackReference } from './slack-store.mjs';
 import { loopRecord, applyLoopCommand, loopProgress } from './loop.mjs';
 import { normalizeManualRelations, canonicalManualRelation, addManualRelation, removeManualRelation, queryManualRelations } from './card-relations.mjs';
@@ -446,6 +448,71 @@ export class Store {
     });
   }
 
+  importSkydive(snapshot, textOptions) {
+    const agent = textOptions?.agent;
+    const rows = skydiveRows(snapshot, agent, undefined, textOptions?.timeKnown);
+    return this.mutate(state => {
+      const plan = planWork(state, rows, agent);
+      if (textOptions && workConfirmation(plan) !== textOptions.confirmation) {
+        throw new Error('取り込み内容が変わりました。再度プレビューしてください');
+      }
+      return applyWorkPlan(state, plan);
+    });
+  }
+
+  importBoardWork(args) {
+    const { workspace, groups, confirmation, observedAt } = args;
+    const preview = confirmation === undefined;
+    const time = preview ? new Date().toISOString() : observedAt;
+    const invalid = () => { throw new Error('エージェント名・入力形式・件数を確認してください'); };
+    if (typeof workspace !== 'string' || !Array.isArray(groups) || !groups.length || groups.length > 12 ||
+        typeof time !== 'string' || (preview && observedAt !== undefined) ||
+        (!preview && (typeof confirmation !== 'string' || !/^[a-f0-9]{64}$/.test(confirmation)))) invalid();
+    const decisions = args.resolutions ?? [];
+    if (!Array.isArray(decisions) || decisions.length > 200) invalid();
+    const resolutions = new Map();
+    const targets = new Set();
+    for (const decision of decisions) {
+      const { key, choice } = decision ?? {};
+      if (typeof key !== 'string' || typeof choice !== 'string' || !choice ||
+          resolutions.has(key) || targets.has(choice)) invalid();
+      resolutions.set(key, choice);
+      if (choice !== 'new') targets.add(choice);
+    }
+    const agents = new Set();
+    let count = 0, length = 0;
+    const batches = groups.map(group => {
+      const { agent, text } = group ?? {};
+      if (typeof agent !== 'string' || agents.has(agent.toLowerCase()) || typeof text !== 'string' ||
+          (length += text.length) > 80000) invalid();
+      agents.add(agent.toLowerCase());
+      const at = group.observedAt;
+      if (at !== undefined && (typeof at !== 'string' || Date.parse(at) > Date.parse(time))) invalid();
+      const { snapshot } = parseWorkText(text, workspace, at ?? time, agent);
+      const rows = skydiveRows(snapshot, agent, 'paste', at !== undefined);
+      if ((count += rows.length) > 200) invalid();
+      return { agent, rows };
+    });
+    const check = state => {
+      const plan = batches.flatMap(({ rows, agent }) => planWork(state, rows, agent, resolutions));
+      if (resolutions.size) invalid();
+      const digest = crypto.createHash('sha256').update(JSON.stringify([
+        revision('board_change'), workspace, groups.map(g => [g.agent, g.text, g.observedAt]), decisions, time, workConfirmation(plan)
+      ])).digest('hex');
+      if (preview) return { confirmation: digest, observedAt: time, items: plan.map(({ preview: p }) => ({
+        title: p.title, action: p.action, reason: p.reason, list: p.list, listId: p.listId,
+        changes: p.changes, preserved: p.preserved, observation: p.observation,
+        previousSource: p.previousSource, fromList: p.fromList,
+        ...(p.choices ? { key: p.key, choices: p.choices, choice: p.choice } : {}),
+        ...(p.action === 'update' ? { previousImport: p.previousImport } : {})
+      })) };
+      if (digest !== confirmation) throw new Error('入力かボードが変わりました。再度プレビューしてください');
+      return applyWorkPlan(state, plan);
+    };
+    return preview ? readTransaction(() => check(this.load())) : this.mutate(check);
+  }
+
+
   async createTask({ title, listId, description = '', directory, labels, context, sourceContext, clientRequestId, slackSource }) {
     title = String(title || '').trim();
     if (!title) throw new Error('カード名を入力してください');
@@ -855,4 +922,31 @@ export class Store {
       return { deleted: directoryId };
     });
   }
+}
+
+function applyWorkPlan(state, plan) {
+  const result = { created: 0, updated: 0, skipped: 0 };
+  const now = Date.now();
+  for (const [index, item] of plan.entries()) {
+    const { preview, row, listId, keepTitle, keepDescription, keepPosition } = item;
+    if (preview.action === 'skip') {
+      result.skipped++;
+      continue;
+    }
+    const id = item.id ?? 'task:' + crypto.randomBytes(6).toString('hex');
+    const card = state.cards[id] ??= { kind: 'task', createdAt: now, links: [], pending: [] };
+    if (item.id) result.updated++;
+    else result.created++;
+    const { description } = item;
+    if (preview.changes.includes('title')) card.title = row.title;
+    if (preview.changes.includes('description')) card.description = description;
+    if (preview.changes.includes('position')) placeCard(card, listId, now + index);
+    else if (preview.changes.includes('title') || preview.changes.includes('description')) card.updatedAt = new Date(now).toISOString();
+    card.skydive = { ...row, listId, order: card.order, description, keepTitle, keepDescription, keepPosition };
+    if (!row.timeKnown) {
+      card.skydive.referenceAt = row.observedAt;
+      card.skydive.observedAt = null;
+    }
+  }
+  return result.created || result.updated ? result : { [SKIP_WRITE]: true, value: result };
 }

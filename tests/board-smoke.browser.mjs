@@ -625,6 +625,61 @@ await step('workspace hidden linked conversation retains its reading position', 
   if(child.querySelector('.th-timeline:not([hidden])'))throw new Error('context and steps became three columns');
   api.clear();
 });
+await step('manual work import', async () => {
+  document.querySelector('#workImportBtn').click();
+  const denied = await fetch('/rpc', {method:'POST',body:JSON.stringify({
+    name:'canban_import_board_work',arguments:{workspace:'demo',groups:[{agent:'Dots',text:'進行中\\n- 未確認'}]}
+  })}).then(r=>r.json());
+  if (!denied.result?.isError) throw new Error('missing UI authorization');
+  const d = document.querySelector('.work-import');
+  const [close, preview, apply] = d.querySelectorAll('.task-quick-actions button');
+  const status = d.querySelector('[role=status]');
+  const waitUntil = async fn => {
+    for (let i=0;i<100;i++) { if(fn()) return; await w(50); }
+    throw new Error('import timed out: ' + status.textContent);
+  };
+  const edit = (el, value) => {
+    el.value = value;
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+  };
+  const text = d.querySelector('textarea');
+  edit(text, 'private-marker');
+  preview.click();
+  await waitUntil(() => !preview.disabled);
+  if (!apply.disabled || status.textContent.includes('private-marker')) throw new Error('unsafe error');
+  edit(text, '進行中\\n- [a] <img src=x>');
+  d.querySelector('.creation-body > button').click();
+  edit(d.querySelectorAll('section')[1].querySelector('input'), 'Dots');
+  edit(d.querySelector('input[type=datetime-local]'), '2020-01-01T12:30');
+  edit(d.querySelectorAll('textarea')[1], '次に行う\\n- [b] サンプル');
+  preview.click();
+  await waitUntil(() => !apply.disabled);
+  if (d.querySelector('img') || d.querySelectorAll('article').length !== 2) throw new Error('unsafe preview');
+  edit(text, '進行中\\n- [a] デモ');
+  if (!apply.disabled || d.querySelector('article')) throw new Error('stale preview');
+  preview.click();
+  await waitUntil(() => !apply.disabled);
+  await fetch('/rpc', { method: 'POST', body: JSON.stringify({ name: 'canban_create_task', arguments: {title:'サンプル'} }) });
+  apply.click();
+  await waitUntil(() => !preview.disabled);
+  if (!apply.disabled || !status.textContent.includes('再度')) throw new Error('stale board');
+  preview.click();
+  await waitUntil(() => !apply.disabled);
+  if (!d.textContent.includes('曖昧な一致')) throw new Error('expected ambiguity');
+  const choice = d.querySelector('select');
+  if (!choice || !d.textContent.includes('古い') || !d.textContent.includes('観測日時不明')) throw new Error('missing observation');
+  choice.value = choice.options[2].value;
+  choice.dispatchEvent(new Event('change', {bubbles:true}));
+  if (!apply.disabled) throw new Error('resolution reused old preview');
+  preview.click();
+  await waitUntil(() => !apply.disabled);
+  if (!d.textContent.includes('手動編集を保持')) throw new Error('missing preservation');
+  apply.click();
+  await waitUntil(() => status.textContent.includes('新規 1 件 ／ 更新 1 件'));
+  close.click();
+  await waitUntil(() => [...document.querySelectorAll('.work-observation')].some(el => el.textContent.includes('Skydive · 貼り付け · 古い')));
+  if (![...document.querySelectorAll('.work-observation')].some(el => el.textContent.includes('Dots · 貼り付け · 観測日時不明 · 申告 次 1'))) throw new Error('unknown source time lost');
+});
 return { errs, sessionOpened: !!document.querySelector('.th-conv') || true };
 `;
 

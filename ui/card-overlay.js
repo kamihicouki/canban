@@ -1043,7 +1043,7 @@ function renderPane(p, d) {
     ...kv('AI App', `${agentAppLabel(s.agent)}${cardSurface(s) ? `（${SURFACE_META[cardSurface(s)]?.label || cardSurface(s)}）` : ''}`),
     ...kv('マシン', s.sourceKind === 'codex-cloud' ? 'Codex Cloud' : s.host ? `${s.host.label}（SSH: ${s.host.alias}）` : 'このマシン'),
     ...(s.dot ? kv('dot', dotTitle(s)) : []),
-    ...(s.cloud ? kv('保存済み情報の更新', s.cloud.cachedAt ? fmtDate(s.cloud.cachedAt) : '時刻不明') : []),
+    ...(s.cloud ? kv('保存済み情報の更新開始', s.cloud.cachedAt ? fmtDate(s.cloud.cachedAt) : '時刻不明') : []),
     ...accountKv(s),
     ...kv(`${T.category}`, card.directory ? `${card.directory.name}${card.directoryId ? '' : '（自動）'}` : 'カテゴリ無し'),
     ...kv(T.folder, s.folder || '-'),

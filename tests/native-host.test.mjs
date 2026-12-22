@@ -46,14 +46,22 @@ test('native host starts the existing MCP server and serves the isolated UI-stat
       waiters.get(message.id)?.(message);
     }
   });
-  const request = { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'canban_get_ui_state', arguments: {} } };
-  child.stdin.write(encodeNativeResponse(request)[0]);
-  const result = await new Promise((resolve, reject) => {
+  const call = (id, name, args) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`native host timed out; received ${seen.length} messages`)), 10000);
-    waiters.set(12, (message) => { clearTimeout(timer); resolve(message); });
+    waiters.set(id, message => {
+      clearTimeout(timer);
+      if (message.result?.structuredContent) resolve(message.result.structuredContent.result);
+      else reject(new Error('native host rejected UI call'));
+    });
     child.once('error', reject);
+    child.stdin.write(encodeNativeResponse({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })[0]);
   });
-  assert.deepEqual(result.result.structuredContent.result, { revision: 0, state: null });
+  assert.deepEqual(await call(12, 'canban_get_ui_state', {}), { revision: 0, state: null });
+  const paste = { workspace: 'demo', groups: [{ agent: 'Dots', text: '進行中\n- テスト' }] };
+  const { confirmation, observedAt, items } = await call(13, 'canban_import_board_work', paste);
+  assert.equal(items[0].action, 'create');
+  assert.deepEqual(await call(14, 'canban_import_board_work', { ...paste, confirmation, observedAt }),
+    { created: 1, updated: 0, skipped: 0 });
   child.stdin.end();
   await new Promise((resolve) => child.once('exit', resolve));
   fs.rmSync(dataDir, { recursive: true, force: true });

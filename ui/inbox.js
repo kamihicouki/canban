@@ -18,6 +18,8 @@ function inboxRow(x) {
     task ? h('span', { class: 'irow-work-mark', html: picon('note', 14), 'aria-hidden': 'true' }) : faceGlyph(status, statusKnown),
     h('div', { class: 'irow-body grow' }, h('div', { class: 'irow-t', text: card.title }),
       h('div', { class: 'irow-s' }, faceWho(task ? 'task' : card.agent, card), sessionKindPill(card), dotPill(card), h('span', { class: 'ellipsis', text: (task ? `${list.title || list.name || '仕事'}${card.autoMoved ? '（自動移動）' : ''}` : (typeof cardLocationText === 'function' ? cardLocationText(card) : card.git?.branch || card.branch || '') || card.directory?.name || '') }), card.unread ? h('span', { class: 'fflag fflag-new', text: '新着' }) : null, card.archived ? h('span', { class: 'fflag', text: 'アーカイブ済み' }) : null),
+      card.sourceKind === 'codex-cloud' && cloudCacheLabel(card),
+      card.workObservation && h('div', { class: 'work-observation' }, observationLabel(card.workObservation)),
       waiting ? h('div', { class: 'irow-w', text: waiting }) : null,
       ...(task ? [
         h('div', { class: 'irow-fact', title: overview.purpose }, h('span', { text: '目的' }), h('span', { text: overview.purpose })),

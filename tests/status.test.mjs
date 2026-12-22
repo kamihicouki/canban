@@ -122,3 +122,23 @@ test('python collector agrees on every case', async () => {
     }
   }
 });
+
+test('missing local and remote observations are unknown across agents', async () => {
+  const now = Date.now();
+  const sessions = ['claude', 'codex', 'gemini', 'antigravity', 'cursor'].flatMap(agent => [
+    { agent, updatedAt: now }, { agent, host: { local: false }, updatedAt: now }
+  ]);
+  await annotateStatus(sessions, now);
+  for (const session of sessions) assert.equal(session.statusKnown, false, session.agent);
+  const remote = sessions[1];
+  await annotateStatus([Object.assign(remote, { rawStatus: 'idle', statusMtimeMs: now })], now);
+  assert.equal(remote.statusKnown, false);
+  await annotateStatus([Object.assign(remote, { rawStatus: 'running', statusMtimeMs: now })], now);
+  assert.equal(remote.statusKnown, true);
+  assert.equal(remote.status, 'running');
+  const { manualTaskSessionState } = await import('../server/card-relations.mjs');
+  const mixed = manualTaskSessionState({ links: [remote, sessions[2]] });
+  assert.equal(mixed.status, 'running');
+  assert.equal(mixed.statusPartial, true);
+  assert.equal(mixed.statusKnown, true);
+});

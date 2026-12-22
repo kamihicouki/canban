@@ -216,6 +216,7 @@ function scheduleSharedUiCheck() {
 function idle() { return !state.drag && !document.querySelector('.popover, .list-title-input, .composer, .peek-input:focus'); }
 let lastPoll = 0;
 setInterval(() => {
+  if (document.visibilityState === 'visible') expireObservations();
   // With the live watch on, this is only a safety net (remote hosts, missed events).
   const every = live.on ? (state.board && hasLive(state.board) ? 30000 : 120000) : state.board && hasLive(state.board) ? 15000 : 60000;
   if (Date.now() - lastPoll < every || document.visibilityState !== 'visible' || !idle()) return;
@@ -223,7 +224,7 @@ setInterval(() => {
   load();
 }, 5000);
 window.addEventListener('focus', () => { scheduleSharedUiCheck(); if (idle()) load(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSharedUiCheck(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { expireObservations(); scheduleSharedUiCheck(); } });
 window.addEventListener('resize', () => bridge.reportSize());
 
 (async () => {

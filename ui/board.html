@@ -46,6 +46,7 @@
   </label>
   <label class="ft-toggle" data-pri="2" title="会話の本文も検索する（3 文字以上）"><input id="fulltext" type="checkbox" /> 本文</label>
   <button id="quickTaskBtn" class="hbtn primary quick-task-trigger" type="button" aria-label="タスクを作成" title="タスクを作成（c）" data-icon="plus"><span class="lbl">作成 <kbd class="keycap">c</kbd></span></button>
+  <button id="workImportBtn" class="hbtn" type="button" aria-haspopup="dialog" title="作業を取り込む（Shift+I）" data-pri="9">取り込み</button>
   <div id="filterChips" class="filter-chips" role="group" aria-label="有効な絞り込み" data-pri="7"></div>
   <span class="spacer"></span>
   <button id="moreBtn" class="hbtn icon-only" aria-haspopup="true" title="その他" aria-label="その他" data-icon="more" hidden></button>
@@ -130,6 +131,7 @@ const T = { category: 'カテゴリ', automation: '自動化', taskCard: 'タス
 // @include search.js
 // @include task-quick-add-model.js
 // @include task-quick-add.js
+// @include work-import.js
 // @include header.js
 // @include accounts.js
 // @include app-bar.js

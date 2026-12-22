@@ -5,6 +5,37 @@
 const FACE_TONE = { running: 'run', waiting: 'wait', aborted: 'err', completed: 'done', idle: 'idle' };
 const FACE_BY_LIFE = { live: 'rich', fresh: 'standard', active: 'standard', dormant: 'compact' };
 
+// Observation age and agent activity are independent. Expire visible labels
+// even while a dialog or composer prevents a normal board refresh.
+function observationTime(at, label, now = Date.now()) {
+  if (!Number.isFinite(at) || at <= 0 || at > now) return label + '日時不明';
+  const staleAt = at + 86400000;
+  const fresh = now < staleAt;
+  return [h('span', { 'data-stale-at': fresh ? staleAt : null, text: fresh ? '最新' : '古い' }),
+    ' · ' + label + ' ' + fmtDate(at)];
+}
+
+function expireObservations(now = Date.now()) {
+  for (const node of document.querySelectorAll('[data-stale-at]')) {
+    if (now < Number(node.dataset.staleAt)) continue;
+    node.textContent = '古い';
+    delete node.dataset.staleAt;
+  }
+}
+
+function observationLabel(observation) {
+  const source = { paste: '貼り付け', file: '手動ファイル', json: '手動JSON', legacy: '旧取り込み' }[observation.source];
+  return h('span', { title: '最新は24時間未満の記録。稼働状態は別に表示します' },
+    observation.agent || '担当不明', ' · ', source, ' · ',
+    observationTime(Date.parse(observation.observedAt), '観測'),
+    observation.phase && ' · 申告 ' + observation.phase);
+}
+
+function cloudCacheLabel(card) {
+  return h('div', { class: 'work-observation' }, 'Codex Cloud 保存分 · ',
+    observationTime(card.cloud?.cachedAt, '更新開始'), ' · 稼働不明');
+}
+
 // The status as one small mark: a spinner while it works, an amber dot while it waits for you.
 function faceGlyph(status, statusKnown = true) {
   const tone = statusKnown === false ? 'idle' : FACE_TONE[status] || 'idle';
@@ -106,6 +137,8 @@ function renderCard(card, list, opts = {}) {
     compact ? sessionKindPill(card, { compact: true }) : null,
     compact ? h('i', { class: `fagent fagent-${task ? 'task' : card.agent}`, title: task ? T.taskCard : agentAppLabel(card.agent) }) : null,
     compact ? h('span', { class: 'ftime', title: fmtDate(card.updatedAt), text: relTime(card.updatedAt) }) : null));
+  if (card.sourceKind === 'codex-cloud') el.append(cloudCacheLabel(card));
+  if (card.workObservation) el.append(h('div', { class: 'work-observation' }, observationLabel(card.workObservation)));
   if (compact) {
     if (card.archived) el.querySelector('.frow').append(h('span', { class: 'fflag', text: 'アーカイブ済み' }));
     if (!task && card.createdChats?.total) el.querySelector('.frow').append(h('span', { class: 'pill', title: `作成されたチャット ${card.createdChats.total}件`, text: `子 ${card.createdChats.total}` }));
@@ -155,9 +188,11 @@ function faceTaskNow(card) {
     const c = card.loop.cycles.find(c => !c.parentId) || card.loop.cycles[0];
     return h('div', { class: 'fnow', text: `周回 ${c.count}/${c.maxRounds} · ${LOOP_STATUS[c.status]}${c.progress == null ? ' · 未確認' : ` · 前回の確認 ${Math.round(c.progress * 100)}%`}` });
   }
-  if (!card.links.length) return h('div', { class: 'fnow', text: card.pending?.length ? '開始したセッションを待っています' : 'セッションはまだありません' });
-  const n = (s) => card.links.filter((l) => l.status === s).length;
-  const parts = [`${card.links.length} セッション`, n('running') ? `実行中 ${n('running')}` : null, n('waiting') ? `入力待ち ${n('waiting')}` : null, n('aborted') ? `中断 ${n('aborted')}` : null].filter(Boolean);
+  if (!card.links.length) return h('div', { class: 'fnow', text: card.pending?.length ? '開始したセッションを待っています'
+    : card.missingLinks ? '状態不明 ' + card.missingLinks : card.workObservation ? '稼働状態は不明' : 'セッションはまだありません' });
+  const n = (s) => card.links.filter((l) => l.statusKnown !== false && l.status === s).length;
+  const unknown = card.links.filter(l => l.statusKnown === false).length + (card.missingLinks || 0);
+  const parts = [`${card.links.length} セッション`, unknown ? `状態不明 ${unknown}` : null, n('running') ? `実行中 ${n('running')}` : null, n('waiting') ? `入力待ち ${n('waiting')}` : null, n('aborted') ? `中断 ${n('aborted')}` : null].filter(Boolean);
   return h('div', { class: `fnow${n('waiting') ? ' fnow-wait' : n('running') ? ' fnow-run' : ''}`, text: parts.join(' · ') });
 }
 function finishFace(el, card, list) {

@@ -110,7 +110,18 @@ test('opening the real bundle data path is read-only and candidates include alre
   const out=execFileSync(process.execPath,['--no-warnings','--input-type=module','-e',`
     import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import {DatabaseSync} from 'node:sqlite';
     const db=new DatabaseSync(path.join(process.env.CANBAN_CODEX_HOME,'state_5.sqlite'));
-    const original=db.prepare("SELECT cwd,git_branch FROM threads WHERE id='t1'").get();
+    // Suggestions require known status. Both synthetic sessions need recent, readable logs.
+    const original=db.prepare("SELECT cwd,git_branch,rollout_path FROM threads WHERE id='t1'").get();
+    const peerLog=path.join(process.env.CANBAN_CODEX_HOME,'peer.jsonl');
+    fs.writeFileSync(peerLog, JSON.stringify({type:'session_meta',payload:{id:'t3'}})+String.fromCharCode(10));
+    const { localStatus }=await import('./server/status.mjs');
+    const metaOnly={agent:'codex',sourcePath:peerLog,updatedAt:Date.now()};
+    await localStatus(metaOnly);
+    if(metaOnly.statusKnown)throw Error('metadata alone cannot determine status');
+    fs.appendFileSync(peerLog, JSON.stringify({type:'event_msg',payload:{type:'task_complete'}})+String.fromCharCode(10));
+    fs.appendFileSync(original.rollout_path, JSON.stringify({type:'event_msg',payload:{type:'task_complete'}})+String.fromCharCode(10));
+    db.prepare("UPDATE threads SET updated_at=?,updated_at_ms=? WHERE id IN ('t1','t3')").run(Math.floor(Date.now()/1000),Date.now());
+    db.prepare("UPDATE threads SET rollout_path=? WHERE id='t3'").run(peerLog);
     db.prepare("UPDATE threads SET cwd=?,git_branch=? WHERE id='t3'").run(original.cwd,original.git_branch);db.close();
     const {Store}=await import('./server/store.mjs');const {boardTools}=await import('./server/tools/board.mjs');
     const store=new Store(process.env.CANBAN_DATA_DIR);const task=await store.createTask({title:'Existing work'});
